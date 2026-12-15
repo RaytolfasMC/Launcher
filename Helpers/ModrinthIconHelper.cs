@@ -23,7 +23,7 @@ namespace RaytolfasLauncher
 
         static ModrinthIconHelper()
         {
-            httpClient.DefaultRequestHeaders.Add("User-Agent", "RaytolfasLauncher/1.1.1 (github.com/Raytolfas/Launcher)");
+            httpClient.DefaultRequestHeaders.Add("User-Agent", "RaytolfasLauncher/1.2 (github.com/RaytolfasMC/Launcher)");
         }
 
         public static async Task LoadIconAsync(ModrinthProjectHit hit, string baseDir)

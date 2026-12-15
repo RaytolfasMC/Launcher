@@ -1,0 +1,58 @@
+name: Bug Report
+description: Report a bug or crash in Raytolfas Launcher
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: input
+    id: launcher_version
+    attributes:
+      label: Launcher Version
+      description: Version shown in the top bar or Settings (e.g. v1.2)
+      placeholder: "v1.2"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - Windows 11
+        - Windows 10
+        - Linux (x64)
+        - Linux (ARM64)
+        - macOS (Apple Silicon)
+    validations:
+      required: true
+
+  - type: input
+    id: mc_version
+    attributes:
+      label: Minecraft Version / Loader
+      description: Optional (e.g. 1.21.4 Fabric, 1.20.1 Forge, or Vanilla)
+      placeholder: "1.20.1 Fabric"
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the issue clearly.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: How can we reproduce this?
+      placeholder: |
+        1. Open...
+        2. Click...
+        3. See error
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or crash_report.txt
+      description: Paste any error message, launch log, or crash report if available.
+      render: text

@@ -356,6 +356,22 @@ namespace RaytolfasLauncher
             catch { }
         }
 
+        public static void RenameModpack(ModpackInfo pack, string newName)
+        {
+            string trimmed = (newName ?? string.Empty).Trim();
+            if (string.IsNullOrWhiteSpace(trimmed))
+                return;
+
+            pack.Name = trimmed;
+
+            if (!string.IsNullOrWhiteSpace(pack.RootPath) && Directory.Exists(pack.RootPath))
+            {
+                string metaPath = Path.Combine(pack.RootPath, "modpack.json");
+                string metaJson = JsonSerializer.Serialize(pack, jsonOptions);
+                File.WriteAllText(metaPath, metaJson);
+            }
+        }
+
         public static List<ModpackFileItem> GetInstalledFiles(ModpackInfo pack, string categoryFilter = "all")
         {
             var result = new List<ModpackFileItem>();

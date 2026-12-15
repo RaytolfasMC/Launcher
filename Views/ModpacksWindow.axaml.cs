@@ -105,6 +105,12 @@ namespace RaytolfasLauncher
             ModalPackLoaderLabel.Text = T("modpacks.loader_label");
             CancelCreateButton.Content = T("modpacks.btn_cancel");
             ConfirmCreateButton.Content = T("modpacks.btn_confirm_create");
+
+            RenameModalTitle.Text = T("modpacks.rename_title");
+            RenameModalLabel.Text = T("modpacks.rename_prompt");
+            CancelRenameButton.Content = T("modpacks.btn_cancel");
+            ConfirmRenameButton.Content = T("modpacks.rename_save");
+            ToolTip.SetTip(RenamePackButton, T("modpacks.rename_title"));
         }
 
         private void InitializeFormControls()
@@ -620,7 +626,7 @@ namespace RaytolfasLauncher
             try
             {
                 using var client = new HttpClient();
-                client.DefaultRequestHeaders.Add("User-Agent", "RaytolfasLauncher/1.1.1");
+                client.DefaultRequestHeaders.Add("User-Agent", "RaytolfasLauncher/1.2");
                 var bytes = await client.GetByteArrayAsync(url);
                 using var ms = new MemoryStream(bytes);
                 ScreenshotMainImage.Source = new Bitmap(ms);
@@ -864,6 +870,50 @@ namespace RaytolfasLauncher
                 LoadModpacks();
                 SetStatus(T("modpacks.deleted"));
             }
+        }
+
+        private void RenameModpack_Click(object? sender, RoutedEventArgs e)
+        {
+            if (currentPack == null) return;
+            RenamePackNameBox.Text = currentPack.DisplayName;
+            RenameModal.IsVisible = true;
+            RenamePackNameBox.Focus();
+            RenamePackNameBox.SelectAll();
+        }
+
+        private void CancelRename_Click(object? sender, RoutedEventArgs e)
+        {
+            RenameModal.IsVisible = false;
+        }
+
+        private void RenamePackNameBox_KeyDown(object? sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter)
+            {
+                ConfirmRename_Click(sender, e);
+            }
+            else if (e.Key == Key.Escape)
+            {
+                CancelRename_Click(sender, e);
+            }
+        }
+
+        private async void ConfirmRename_Click(object? sender, RoutedEventArgs e)
+        {
+            if (currentPack == null) return;
+
+            string newName = RenamePackNameBox.Text?.Trim() ?? "";
+            if (string.IsNullOrWhiteSpace(newName))
+            {
+                await RayMessageBox.ShowAsync(this, T("modpacks.enter_name"), T("modpacks.error_title"));
+                return;
+            }
+
+            ModpackManager.RenameModpack(currentPack, newName);
+            RenameModal.IsVisible = false;
+            LoadModpacks();
+            SelectedPackTitle.Text = newName;
+            SetStatus(T("modpacks.renamed", newName));
         }
 
         private async void ImportMrPack_Click(object? sender, RoutedEventArgs e)

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Telegram Community
+    url: https://t.me/raytolfas_launcher
+    about: Ask questions or discuss the launcher in Telegram
+  - name: Documentation
+    url: https://docs.raytolfas.com
+    about: Read guides and troubleshooting docs
