@@ -1,11 +1,11 @@
 <p align="center">
-  <img src="https://github.com/RaytolfasMC/Launcher/blob/main/Assets/title.png?raw=true" width="512" alt="Raytolfas Launcher">
+  <img src="https://github.com/Raytolfas/Launcher/blob/main/Assets/title.png?raw=true" width="512" alt="Raytolfas Launcher">
 </p>
 
 <p align="center">
-  <img src="https://badgen.net/github/stars/RaytolfasMC/Launcher?color=a250ff&labelColor=141418" alt="Stars">
+  <img src="https://badgen.net/github/stars/Raytolfas/Launcher?color=a250ff&labelColor=141418" alt="Stars">
   <img src="https://badgen.net/badge/License/GPLv3/a250ff?labelColor=141418" alt="GPL v3">
-  <img src="https://badgen.net/github/release/RaytolfasMC/Launcher?color=a250ff&labelColor=141418" alt="Release">
+  <img src="https://badgen.net/github/release/Raytolfas/Launcher?color=a250ff&labelColor=141418" alt="Release">
 </p>
 
 ---
@@ -31,12 +31,12 @@
 
 ### ℹ️ Links
 * **Website**: [launcher.raytolfas.com](https://launcher.raytolfas.com)
-* **GitHub**: [github.com/RaytolfasMC/Launcher](https://github.com/RaytolfasMC/Launcher)
+* **GitHub**: [github.com/Raytolfas/Launcher](https://github.com/Raytolfas/Launcher)
 
 ---
 
 ### ❓ How to Run
-1. Go to the [**Releases**](https://github.com/RaytolfasMC/Launcher/releases) section.
+1. Go to the [**Releases**](https://github.com/Raytolfas/Launcher/releases) section.
 2. Download the `RaytolfasLauncher.exe` file.
 3. Run it and enjoy the game!
 

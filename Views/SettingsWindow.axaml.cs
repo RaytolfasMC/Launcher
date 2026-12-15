@@ -18,7 +18,7 @@ namespace RaytolfasLauncher
         private bool isManualEditing;
         public bool SettingsSaved { get; private set; }
 
-        private static string cachedGithubUrl = "https://github.com/RaytolfasMC/Launcher";
+        private static string cachedGithubUrl = "https://github.com/Raytolfas/Launcher";
         private const string RepoJsonUrl = "https://raw.githubusercontent.com/Raytolfas/Assets/refs/heads/main/RaytolfasLauncherMC/repo.json";
 
         public SettingsWindow() : this(new LauncherSettings(), new List<JavaProfile>())
@@ -485,7 +485,7 @@ namespace RaytolfasLauncher
             try
             {
                 using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(4) };
-                client.DefaultRequestHeaders.Add("User-Agent", "RaytolfasLauncher/1.1");
+                client.DefaultRequestHeaders.Add("User-Agent", "RaytolfasLauncher/1.1.1");
                 string json = await client.GetStringAsync(RepoJsonUrl);
                 using var doc = JsonDocument.Parse(json);
                 if (doc.RootElement.TryGetProperty("url", out var prop))
