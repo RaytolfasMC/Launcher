@@ -63,7 +63,11 @@ namespace RaytolfasLauncher
 
             try
             {
-                File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "crash_report.txt"), errorText);
+                string crashDir = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                    "RaytolfasLauncher");
+                Directory.CreateDirectory(crashDir);
+                File.WriteAllText(Path.Combine(crashDir, "crash_report.txt"), errorText);
             }
             catch { }
 

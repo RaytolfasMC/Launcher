@@ -56,7 +56,7 @@ namespace RaytolfasLauncher
         private MinecraftLauncher? launcher;
         private LauncherSettings settings = new LauncherSettings();
         private readonly DiscordRpcClient discordClientID = new DiscordRpcClient("1472589510742118400");
-        private readonly string currentVersion = "1.2";
+        private readonly string currentVersion = "1.2.1";
         private readonly string updateUrl = "https://raw.githubusercontent.com/Raytolfas/Assets/refs/heads/main/RaytolfasLauncherMC/update.json";
         private const string ElyByProfileApiBaseUrl = "https://authserver.ely.by";
         private const string AuthlibInjectorLatestReleaseApiUrl = "https://api.github.com/repos/yushijinhun/authlib-injector/releases/latest";
@@ -78,6 +78,8 @@ namespace RaytolfasLauncher
         private FabricInstaller? fabricInstaller;
         private bool suppressOptionEvents;
         private TrayIcon? trayIcon;
+        private Win32TrayIcon? win32TrayIcon;
+        private TrayMenuWindow? activeTrayMenu;
         private Timestamps? gameSessionTimestamps;
         private string? currentConnectedServer;
         private static readonly Regex ServerConnectRegex = new Regex(@"Connecting to\s+\[?([a-zA-Z0-9\.\-_]+)\]?(?:[,\s:]+(\d+))?", RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -2046,61 +2048,31 @@ namespace RaytolfasLauncher
         {
             try
             {
-                var menu = new NativeMenu();
-                var openItem = new NativeMenuItem(T("tray.open"));
-                openItem.Click += (s, e) => Dispatcher.UIThread.Post(ToggleWindow);
+                var iconUri = new Uri("avares://RaytolfasLauncher/Assets/logo.ico");
 
-                var launchItem = new NativeMenuItem(T("tray.launch"));
-                launchItem.Click += (s, e) => Dispatcher.UIThread.Post(() =>
+                if (OperatingSystem.IsWindows())
                 {
-                    if (!this.IsVisible)
-                    {
-                        this.Show();
-                        this.WindowState = WindowState.Normal;
-                        this.Activate();
-                    }
-                    if (LaunchBtn.IsEnabled)
-                    {
-                        LaunchBtn_Click(this, new RoutedEventArgs());
-                    }
-                });
-
-                var modpacksItem = new NativeMenuItem(T("tray.modpacks"));
-                modpacksItem.Click += (s, e) => Dispatcher.UIThread.Post(async () =>
-                {
-                    if (!this.IsVisible)
-                    {
-                        this.Show();
-                        this.WindowState = WindowState.Normal;
-                        this.Activate();
-                    }
-                    var win = new ModpacksWindow(settings.MinecraftPath, currentLanguage, launcher);
-                    await win.ShowDialog(this);
-                });
-
-                var exitItem = new NativeMenuItem(T("tray.exit"));
-                exitItem.Click += (s, e) => Dispatcher.UIThread.Post(ShutdownApp);
-
-                menu.Add(openItem);
-                menu.Add(launchItem);
-                menu.Add(modpacksItem);
-                menu.Add(new NativeMenuItemSeparator());
-                menu.Add(exitItem);
+                    using var stream = AssetLoader.Exists(iconUri) ? AssetLoader.Open(iconUri) : null;
+                    win32TrayIcon = new Win32TrayIcon(
+                        "Raytolfas Launcher",
+                        stream,
+                        () => Dispatcher.UIThread.Post(ToggleWindow),
+                        () => Dispatcher.UIThread.Post(ShowTrayMenu));
+                    return;
+                }
 
                 trayIcon = new TrayIcon
                 {
                     ToolTipText = "Raytolfas Launcher",
-                    Menu = menu,
                     IsVisible = true
                 };
 
-                var iconUri = new Uri("avares://RaytolfasLauncher/Assets/logo.ico");
                 if (AssetLoader.Exists(iconUri))
                 {
                     trayIcon.Icon = new WindowIcon(AssetLoader.Open(iconUri));
                 }
 
-                trayIcon.Clicked += (s, e) => Dispatcher.UIThread.Post(ToggleWindow);
+                trayIcon.Clicked += (s, e) => Dispatcher.UIThread.Post(ShowTrayMenu);
 
                 var icons = TrayIcon.GetIcons(Application.Current!) ?? new TrayIcons();
                 icons.Add(trayIcon);
@@ -2109,6 +2081,56 @@ namespace RaytolfasLauncher
             catch
             {
             }
+        }
+
+        private void ShowTrayMenu()
+        {
+            if (isShuttingDown)
+                return;
+
+            if (activeTrayMenu != null)
+            {
+                try
+                {
+                    activeTrayMenu.Close();
+                }
+                catch { }
+                activeTrayMenu = null;
+                return;
+            }
+
+            activeTrayMenu = new TrayMenuWindow(
+                currentLanguage,
+                ToggleWindow,
+                () =>
+                {
+                    if (!IsVisible)
+                    {
+                        Show();
+                        WindowState = WindowState.Normal;
+                        Activate();
+                    }
+                    if (LaunchBtn.IsEnabled)
+                    {
+                        LaunchBtn_Click(this, new RoutedEventArgs());
+                    }
+                },
+                async () =>
+                {
+                    if (!IsVisible)
+                    {
+                        Show();
+                        WindowState = WindowState.Normal;
+                        Activate();
+                    }
+                    var win = new ModpacksWindow(settings.MinecraftPath, currentLanguage, launcher);
+                    await win.ShowDialog(this);
+                },
+                ShutdownApp);
+
+            activeTrayMenu.Closed += (_, _) => activeTrayMenu = null;
+            activeTrayMenu.Show();
+            activeTrayMenu.Activate();
         }
 
         private void ToggleWindow()
@@ -2680,6 +2702,18 @@ namespace RaytolfasLauncher
 
         private void DisposeTrayIcon()
         {
+            if (win32TrayIcon != null)
+            {
+                try
+                {
+                    win32TrayIcon.Dispose();
+                }
+                catch
+                {
+                }
+                win32TrayIcon = null;
+            }
+
             if (trayIcon == null)
                 return;
 
@@ -3114,7 +3148,11 @@ namespace RaytolfasLauncher
             if (RootWindowBorder != null)
             {
                 RootWindowBorder.CornerRadius = isMax ? new CornerRadius(0) : new CornerRadius(16);
-                RootWindowBorder.BorderThickness = isMax ? new Thickness(0) : new Thickness(1);
+            }
+            if (RootWindowOutline != null)
+            {
+                RootWindowOutline.CornerRadius = isMax ? new CornerRadius(0) : new CornerRadius(16);
+                RootWindowOutline.BorderThickness = isMax ? new Thickness(0) : new Thickness(1);
             }
 
             if (MaximizeBtnIcon != null)

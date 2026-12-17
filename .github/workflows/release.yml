@@ -55,7 +55,7 @@ jobs:
 
       - name: Publish standalone binary
         run: |
-          dotnet publish RaytolfasLauncher.csproj -c Release -r ${{ matrix.rid }} --self-contained true -p:PublishSingleFile=true -o dist
+          dotnet publish RaytolfasLauncher.csproj -c Release -r ${{ matrix.rid }} --self-contained true -p:PublishSingleFile=true -p:PublishReadyToRun=true -o dist
 
       - name: Prepare binary artifact
         shell: bash

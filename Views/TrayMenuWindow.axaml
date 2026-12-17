@@ -1,0 +1,49 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="RaytolfasLauncher.TrayMenuWindow"
+        Title="Raytolfas Launcher"
+        SizeToContent="WidthAndHeight"
+        MinWidth="190"
+        SystemDecorations="None"
+        Topmost="True"
+        ShowInTaskbar="False"
+        CanResize="False"
+        Background="Transparent"
+        TransparencyLevelHint="Transparent">
+
+    <Window.Styles>
+        <Style Selector="Button.TrayItemBtn">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="#E4E6EB"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="CornerRadius" Value="0"/>
+            <Setter Property="Padding" Value="16,10"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="Normal"/>
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+            <Setter Property="HorizontalContentAlignment" Value="Left"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Cursor" Value="Hand"/>
+        </Style>
+        <Style Selector="Button.TrayItemBtn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#1E2028"/>
+            <Setter Property="Foreground" Value="White"/>
+        </Style>
+        <Style Selector="Button.TrayItemBtn.danger">
+            <Setter Property="Foreground" Value="#FF6B6B"/>
+        </Style>
+        <Style Selector="Button.TrayItemBtn.danger:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#261A22"/>
+            <Setter Property="Foreground" Value="#FF8585"/>
+        </Style>
+    </Window.Styles>
+
+    <Border Background="#14161C" CornerRadius="10" ClipToBounds="True" BorderThickness="0">
+        <StackPanel Spacing="0" Margin="0,4">
+            <Button x:Name="OpenItemBtn" Classes="TrayItemBtn" Content="Открыть лаунчер" Click="Open_Click"/>
+            <Button x:Name="LaunchItemBtn" Classes="TrayItemBtn" Content="Запустить игру" Click="Launch_Click"/>
+            <Button x:Name="ModpacksItemBtn" Classes="TrayItemBtn" Content="Сборки и моды" Click="Modpacks_Click"/>
+            <Button x:Name="ExitItemBtn" Classes="TrayItemBtn danger" Content="Выход" Click="Exit_Click"/>
+        </StackPanel>
+    </Border>
+</Window>

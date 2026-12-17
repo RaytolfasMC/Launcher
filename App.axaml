@@ -8,9 +8,6 @@
     </Application.Styles>
 
     <Application.Resources>
-        <SolidColorBrush x:Key="MenuBackground" Color="#1E1E1E"/>
-        <SolidColorBrush x:Key="MenuText" Color="White"/>
-        <SolidColorBrush x:Key="MenuHover" Color="#333333"/>
         <SolidColorBrush x:Key="RayPurple" Color="#A250FF"/>
     </Application.Resources>
 </Application>

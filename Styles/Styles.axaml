@@ -1,32 +1,32 @@
 ﻿<Styles xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
-        <Style Selector="ContextMenu.RayMenu">
-        <Setter Property="Background" Value="#1E1E1E"/>
-        <Setter Property="BorderBrush" Value="#3A3A3A"/>
-        <Setter Property="BorderThickness" Value="1"/>
-        <Setter Property="CornerRadius" Value="12"/>
-        <Setter Property="Padding" Value="6"/>
-    </Style>
+        <Style Selector="MenuFlyoutPresenter.RayFlyout">
+            <Setter Property="Background" Value="#14161C"/>
+            <Setter Property="BorderBrush" Value="#262933"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="Padding" Value="4"/>
+        </Style>
 
-    <Style Selector="ContextMenu.RayMenu MenuItem">
-        <Setter Property="Foreground" Value="White"/>
-        <Setter Property="FontSize" Value="12"/>
-        <Setter Property="FontWeight" Value="SemiBold"/>
-        <Setter Property="CornerRadius" Value="8"/>
-        <Setter Property="Padding" Value="14,7"/>
-        <Setter Property="Margin" Value="2"/>
-    </Style>
+        <Style Selector="MenuFlyoutPresenter.RayFlyout MenuItem">
+            <Setter Property="Foreground" Value="#E4E6EB"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontWeight" Value="Normal"/>
+            <Setter Property="CornerRadius" Value="6"/>
+            <Setter Property="Padding" Value="10,7"/>
+            <Setter Property="Margin" Value="0,1"/>
+        </Style>
 
-    <Style Selector="ContextMenu.RayMenu MenuItem:pointerover /template/ ContentPresenter#PART_HeaderPresenter">
-        <Setter Property="Background" Value="#333333"/>
-    </Style>
+        <Style Selector="MenuFlyoutPresenter.RayFlyout MenuItem:pointerover /template/ Border#PART_LayoutRoot">
+            <Setter Property="Background" Value="#1E2028"/>
+        </Style>
 
-    <Style Selector="ContextMenu.RayMenu Separator">
-        <Setter Property="Height" Value="1"/>
-        <Setter Property="Background" Value="#444444"/>
-        <Setter Property="Margin" Value="10,4"/>
-    </Style>
+        <Style Selector="MenuFlyoutPresenter.RayFlyout Separator">
+            <Setter Property="Height" Value="1"/>
+            <Setter Property="Background" Value="#20222A"/>
+            <Setter Property="Margin" Value="8,4"/>
+        </Style>
 
         <Style Selector="CheckBox.RayCheck">
         <Setter Property="Foreground" Value="White"/>
