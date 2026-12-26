@@ -56,7 +56,7 @@ namespace RaytolfasLauncher
         private MinecraftLauncher? launcher;
         private LauncherSettings settings = new LauncherSettings();
         private readonly DiscordRpcClient discordClientID = new DiscordRpcClient("1472589510742118400");
-        private readonly string currentVersion = "1.2.1";
+        private readonly string currentVersion = "1.3";
         private readonly string updateUrl = "https://raw.githubusercontent.com/Raytolfas/Assets/refs/heads/main/RaytolfasLauncherMC/update.json";
         private const string ElyByProfileApiBaseUrl = "https://authserver.ely.by";
         private const string AuthlibInjectorLatestReleaseApiUrl = "https://api.github.com/repos/yushijinhun/authlib-injector/releases/latest";
@@ -80,6 +80,8 @@ namespace RaytolfasLauncher
         private TrayIcon? trayIcon;
         private Win32TrayIcon? win32TrayIcon;
         private TrayMenuWindow? activeTrayMenu;
+        private Process? activeGameProcess;
+        private System.Threading.CancellationTokenSource? launchCts;
         private Timestamps? gameSessionTimestamps;
         private string? currentConnectedServer;
         private static readonly Regex ServerConnectRegex = new Regex(@"Connecting to\s+\[?([a-zA-Z0-9\.\-_]+)\]?(?:[,\s:]+(\d+))?", RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -147,6 +149,7 @@ namespace RaytolfasLauncher
                 this.Loaded += async (s, e) =>
                 {
                     UpdateBottomBarLayout();
+                    _ = StartPeekingPlayerAsync();
                     await CheckForUpdates();
                 };
             }
@@ -199,10 +202,12 @@ namespace RaytolfasLauncher
             AccountSectionLabel.Text = T("main.account");
             VersionSectionLabel.Text = T("main.version");
             CheckBoxForce.Content = T("main.reinstall_files");
-            LaunchBtn.Content = T("main.play");
+            ToolTip.SetTip(LaunchBtn, T("main.play"));
+            if (CancelLaunchBtn != null) CancelLaunchBtn.Content = T("main.cancel");
+            if (ViewerPrevBtn != null) ToolTip.SetTip(ViewerPrevBtn, T("viewer.prev"));
+            if (ViewerNextBtn != null) ToolTip.SetTip(ViewerNextBtn, T("viewer.next"));
+            if (ViewerHintText != null) ViewerHintText.Text = T("viewer.hint");
             StatusLabel.Text = T("main.status.preparing");
-            if (RecentLaunchesTitle != null) RecentLaunchesTitle.Text = T("recent.title");
-            if (RecentEmptyText != null) RecentEmptyText.Text = T("recent.empty");
             if (OpenScreenshotsFolderBtn != null) OpenScreenshotsFolderBtn.Content = T("screenshots.open_folder");
             if (CopyScreenshotBtn != null) CopyScreenshotBtn.Content = T("screenshots.copy");
             if (DeleteScreenshotBtn != null) DeleteScreenshotBtn.Content = T("screenshots.delete");
@@ -506,14 +511,95 @@ namespace RaytolfasLauncher
                     if (SidebarPlayerAvatar != null)
                         SidebarPlayerAvatar.Source = bmp;
                 }
+
+                if (PeekingPlayerView != null)
+                {
+                    var skinBytes = await SkinAvatarHelper.GetFullSkinAsync(
+                        acc.Username,
+                        settingsFolder,
+                        acc.Type,
+                        acc.UUID,
+                        settings.EnableElyBySkins);
+                    PeekingPlayerView.SetSkinBytes(skinBytes);
+                }
             }
             catch
             {
             }
         }
 
+        private async Task StartPeekingPlayerAsync()
+        {
+            await Task.Delay(1000);
+            if (PeekingPlayerView == null)
+                return;
+
+            var activeAcc = AccountSelector?.SelectedItem as AccountData
+                ?? ((settings.Accounts != null && settings.SelectedAccountIndex >= 0 && settings.SelectedAccountIndex < settings.Accounts.Count)
+                    ? settings.Accounts[settings.SelectedAccountIndex]
+                    : settings.Accounts?.FirstOrDefault());
+
+            if (activeAcc != null)
+            {
+                var skinBytes = await SkinAvatarHelper.GetFullSkinAsync(
+                    activeAcc.Username,
+                    settingsFolder,
+                    activeAcc.Type,
+                    activeAcc.UUID,
+                    settings.EnableElyBySkins);
+                PeekingPlayerView.SetSkinBytes(skinBytes);
+            }
+
+            PeekingPlayerView.StartPeekAndWave();
+        }
+
+        private void CancelLaunchBtn_Click(object? sender, RoutedEventArgs e)
+        {
+            try
+            {
+                launchCts?.Cancel();
+            }
+            catch { }
+            DownloadPanel.IsVisible = false;
+            DownloadProgress.Value = 0;
+            StatusLabel.Text = T("main.cancelled");
+            LaunchBtn.IsEnabled = true;
+        }
+
+        private void SetPlayButtonRunningState(bool running)
+        {
+            if (LaunchBtnIcon != null)
+            {
+                string key = running ? "IconStop" : "IconPlayFill";
+                if (Resources.TryGetResource(key, null, out object? res) && res is Geometry g)
+                {
+                    LaunchBtnIcon.Data = g;
+                }
+            }
+            LaunchBtn.Background = Brush.Parse(running ? "#D94848" : "#A250FF");
+            ToolTip.SetTip(LaunchBtn, running ? T("main.stop") : T("main.play"));
+            LaunchBtn.IsEnabled = true;
+        }
+
         private async void LaunchBtn_Click(object? sender, RoutedEventArgs e)
         {
+            if (activeGameProcess != null)
+            {
+                try
+                {
+                    if (!activeGameProcess.HasExited)
+                    {
+                        activeGameProcess.Kill(true);
+                        return;
+                    }
+                }
+                catch { }
+                activeGameProcess = null;
+                SetPlayButtonRunningState(false);
+            }
+
+            launchCts?.Dispose();
+            launchCts = new System.Threading.CancellationTokenSource();
             if (VersionBox.SelectedItem is not ComboBoxItem selectedVer || launcher == null)
                 return;
 
@@ -754,7 +840,7 @@ namespace RaytolfasLauncher
 
                 if (!string.IsNullOrWhiteSpace(JavaArgsBox.Text))
                 {
-                    var customArgs = new List<CmlLib.Core.ProcessBuilder.MArgument>();
+                    var customArgs = launchOption.ExtraJvmArguments?.ToList() ?? new List<CmlLib.Core.ProcessBuilder.MArgument>();
                     foreach (var arg in JavaArgsBox.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries))
                     {
                         customArgs.Add(new CmlLib.Core.ProcessBuilder.MArgument(arg));
@@ -815,8 +901,17 @@ namespace RaytolfasLauncher
 
                 RecordRecentLaunch(versionId);
 
+                if (launchCts != null && launchCts.IsCancellationRequested)
+                {
+                    DownloadPanel.IsVisible = false;
+                    LaunchBtn.IsEnabled = true;
+                    return;
+                }
+
                 gameSessionTimestamps = Timestamps.Now;
+                activeGameProcess = process;
                 process.Start();
+                SetPlayButtonRunningState(true);
                 process.BeginOutputReadLine();
                 process.BeginErrorReadLine();
                 process.EnableRaisingEvents = true;
@@ -865,7 +960,8 @@ namespace RaytolfasLauncher
 
                         DownloadPanel.IsVisible = false;
                         StatusLabel.Text = "";
-                        LaunchBtn.IsEnabled = true;
+                        activeGameProcess = null;
+                        SetPlayButtonRunningState(false);
                     }, DispatcherPriority.Background);
                 };
 
@@ -2752,11 +2848,6 @@ namespace RaytolfasLauncher
             UpdateNavButtonClasses(NavScreenshotsBtn, viewName == "screenshots");
             UpdateNavButtonClasses(NavSettingsBtn, viewName == "settings");
 
-            if (PageHeaderTitle != null)
-            {
-                PageHeaderTitle.Text = "Raytolfas Launcher";
-            }
-
             if (viewName == "screenshots")
             {
                 LoadScreenshots();
@@ -3212,26 +3303,6 @@ namespace RaytolfasLauncher
 
         private void RefreshRecentLaunches()
         {
-            try
-            {
-                var list = settings.RecentLaunches ?? new List<RecentGameLaunch>();
-                foreach (var r in list)
-                {
-                    r.AccountName = CleanAccountName(r.AccountName);
-                }
-                if (RecentLaunchesList != null)
-                {
-                    RecentLaunchesList.ItemsSource = null;
-                    RecentLaunchesList.ItemsSource = list;
-                }
-                if (RecentEmptyText != null)
-                {
-                    RecentEmptyText.IsVisible = list.Count == 0;
-                }
-            }
-            catch
-            {
-            }
         }
 
         private void QuickLaunchRecent_Click(object? sender, RoutedEventArgs e)

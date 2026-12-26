@@ -111,6 +111,10 @@ namespace RaytolfasLauncher
             CancelRenameButton.Content = T("modpacks.btn_cancel");
             ConfirmRenameButton.Content = T("modpacks.rename_save");
             ToolTip.SetTip(RenamePackButton, T("modpacks.rename_title"));
+            if (MenuChangeIconItem != null) MenuChangeIconItem.Header = T("modpacks.btn_icon");
+            if (MenuClonePackItem != null) MenuClonePackItem.Header = T("modpacks.btn_clone");
+            if (MenuExportMrPackItem != null) MenuExportMrPackItem.Header = T("modpacks.btn_export");
+            if (InstalledSearchBox != null) InstalledSearchBox.Watermark = T("modpacks.search_installed");
         }
 
         private void InitializeFormControls()
@@ -275,7 +279,20 @@ namespace RaytolfasLauncher
         {
             if (currentPack == null) return;
             var files = ModpackManager.GetInstalledFiles(currentPack, installedFilter);
+            string query = InstalledSearchBox?.Text?.Trim() ?? "";
+            if (!string.IsNullOrWhiteSpace(query))
+            {
+                files = files
+                    .Where(f => f.DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase)
+                             || f.FileName.Contains(query, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+            }
             InstalledFilesListBox.ItemsSource = files;
+        }
+
+        private void InstalledSearchBox_TextChanged(object? sender, TextChangedEventArgs e)
+        {
+            RefreshInstalledFiles();
         }
 
         private void ShowInstalledTab_Click(object? sender, RoutedEventArgs e)
@@ -626,7 +643,7 @@ namespace RaytolfasLauncher
             try
             {
                 using var client = new HttpClient();
-                client.DefaultRequestHeaders.Add("User-Agent", "RaytolfasLauncher/1.2.1");
+                client.DefaultRequestHeaders.Add("User-Agent", "RaytolfasLauncher/1.3");
                 var bytes = await client.GetByteArrayAsync(url);
                 using var ms = new MemoryStream(bytes);
                 ScreenshotMainImage.Source = new Bitmap(ms);
@@ -839,7 +856,7 @@ namespace RaytolfasLauncher
 
             try
             {
-                var newPack = await ModpackManager.CreateModpackAsync(minecraftPath, name, version, loader);
+                var newPack = await ModpackManager.CreateModpackAsync(minecraftPath, name, version, loader, "", launcher);
                 CreateModal.IsVisible = false;
                 LoadModpacks();
                 SelectModpack(newPack);
@@ -914,6 +931,78 @@ namespace RaytolfasLauncher
             LoadModpacks();
             SelectedPackTitle.Text = newName;
             SetStatus(T("modpacks.renamed", newName));
+        }
+
+        private async void ChangeModpackIcon_Click(object? sender, RoutedEventArgs e)
+        {
+            if (currentPack == null) return;
+            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = T("modpacks.icon_title"),
+                AllowMultiple = false,
+                FileTypeFilter = new[]
+                {
+                    new FilePickerFileType("Images") { Patterns = new[] { "*.png", "*.jpg", "*.jpeg", "*.webp" } }
+                }
+            });
+
+            if (files.Count == 0) return;
+            ModpackManager.SetModpackIcon(currentPack, files[0].Path.LocalPath);
+            LoadModpacks();
+            SetStatus(T("modpacks.icon_updated"));
+        }
+
+        private async void CloneModpack_Click(object? sender, RoutedEventArgs e)
+        {
+            if (currentPack == null) return;
+            string copyName = $"{currentPack.DisplayName} (Copy)";
+            SetBusy(true, T("modpacks.creating"));
+            try
+            {
+                var cloned = await ModpackManager.CloneModpackAsync(minecraftPath, currentPack, copyName, launcher);
+                LoadModpacks();
+                SelectModpack(cloned);
+                SetStatus(T("modpacks.cloned", cloned.DisplayName));
+            }
+            catch (Exception ex)
+            {
+                await RayMessageBox.ShowAsync(this, ex.Message, T("modpacks.error_title"));
+            }
+            finally
+            {
+                SetBusy(false);
+            }
+        }
+
+        private async void ExportModpack_Click(object? sender, RoutedEventArgs e)
+        {
+            if (currentPack == null) return;
+            var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = T("modpacks.export_title"),
+                SuggestedFileName = $"{currentPack.Id}.mrpack",
+                DefaultExtension = "mrpack",
+                FileTypeChoices = new[]
+                {
+                    new FilePickerFileType("Modrinth Pack") { Patterns = new[] { "*.mrpack" } }
+                }
+            });
+
+            if (file == null) return;
+            SetBusy(true, T("modpacks.creating"));
+            try
+            {
+                await ModpackManager.ExportModpackToMrPackAsync(currentPack, file.Path.LocalPath);
+                SetStatus(T("modpacks.exported", Path.GetFileName(file.Path.LocalPath)));
+            }
+            catch (Exception ex)
+            {
+                await RayMessageBox.ShowAsync(this, ex.Message, T("modpacks.error_title"));
+            }
+            finally
+            {
+                SetBusy(false);
+            }
         }
 
         private async void ImportMrPack_Click(object? sender, RoutedEventArgs e)

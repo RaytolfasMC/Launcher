@@ -192,6 +192,10 @@ namespace RaytolfasLauncher
             if (BackgroundLabel != null) BackgroundLabel.Text = T("settings.appearance.bg_title");
             if (SelectBackgroundButton != null) SelectBackgroundButton.Content = T("common.choose");
             if (ResetBackgroundButton != null) ResetBackgroundButton.Content = T("common.reset");
+            if (BackupLabel != null) BackupLabel.Text = T("settings.backup_label");
+            if (ExportSettingsBtn != null) ExportSettingsBtn.Content = T("settings.export");
+            if (ImportSettingsBtn != null) ImportSettingsBtn.Content = T("settings.import");
+            if (ResetSettingsBtn != null) ResetSettingsBtn.Content = T("settings.reset");
 
             if (PoweredByLabel != null) PoweredByLabel.Text = T("about.powered_by");
             if (WebsiteBtnText != null) WebsiteBtnText.Text = T("about.website");
@@ -485,7 +489,7 @@ namespace RaytolfasLauncher
             try
             {
                 using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(4) };
-                client.DefaultRequestHeaders.Add("User-Agent", "RaytolfasLauncher/1.2.1");
+                client.DefaultRequestHeaders.Add("User-Agent", "RaytolfasLauncher/1.3");
                 string json = await client.GetStringAsync(RepoJsonUrl);
                 using var doc = JsonDocument.Parse(json);
                 if (doc.RootElement.TryGetProperty("url", out var prop))
@@ -501,6 +505,115 @@ namespace RaytolfasLauncher
         private void OpenGithub_Click(object? sender, RoutedEventArgs e)
         {
             PlatformHelper.OpenBrowser(cachedGithubUrl);
+        }
+
+        private async void ExportSettings_Click(object? sender, RoutedEventArgs e)
+        {
+            var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = LocalizationManager.Get(settings.Language, "settings.export"),
+                SuggestedFileName = "raytolfas_settings.json",
+                DefaultExtension = "json",
+                FileTypeChoices = new[]
+                {
+                    new FilePickerFileType("JSON") { Patterns = new[] { "*.json" } }
+                }
+            });
+
+            if (file == null) return;
+            try
+            {
+                string json = JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true });
+                await File.WriteAllTextAsync(file.Path.LocalPath, json);
+                await RayMessageBox.ShowAsync(this, LocalizationManager.Get(settings.Language, "settings.exported"), LocalizationManager.Get(settings.Language, "settings.saved.title"));
+            }
+            catch (Exception ex)
+            {
+                await RayMessageBox.ShowAsync(this, ex.Message, LocalizationManager.Get(settings.Language, "launch.message.error_title"));
+            }
+        }
+
+        private async void ImportSettings_Click(object? sender, RoutedEventArgs e)
+        {
+            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = LocalizationManager.Get(settings.Language, "settings.import"),
+                AllowMultiple = false,
+                FileTypeFilter = new[]
+                {
+                    new FilePickerFileType("JSON") { Patterns = new[] { "*.json" } }
+                }
+            });
+
+            if (files.Count == 0) return;
+            try
+            {
+                string json = await File.ReadAllTextAsync(files[0].Path.LocalPath);
+                var imported = JsonSerializer.Deserialize<LauncherSettings>(json);
+                if (imported == null) return;
+
+                settings.SelectedRam = imported.SelectedRam;
+                settings.MinecraftPath = imported.MinecraftPath;
+                settings.CustomBackgroundPath = imported.CustomBackgroundPath;
+                settings.JvmArgs = imported.JvmArgs;
+                settings.JavaPath = imported.JavaPath;
+                settings.WindowWidth = imported.WindowWidth;
+                settings.WindowHeight = imported.WindowHeight;
+                settings.IsFullScreen = imported.IsFullScreen;
+                settings.HideLauncherOnPlay = imported.HideLauncherOnPlay;
+                settings.ShowAccountAvatar = imported.ShowAccountAvatar;
+                settings.OpenLogWindowOnLaunch = imported.OpenLogWindowOnLaunch;
+                settings.ShowDiscordStatus = imported.ShowDiscordStatus;
+                settings.EnableElyBySkins = imported.EnableElyBySkins;
+                settings.ShowReleases = imported.ShowReleases;
+                settings.ShowSnapshots = imported.ShowSnapshots;
+                settings.ShowModded = imported.ShowModded;
+                settings.Language = imported.Language;
+                settings.UiScaleIndex = imported.UiScaleIndex;
+                settings.Save();
+
+                SettingsSaved = true;
+                await RayMessageBox.ShowAsync(this, LocalizationManager.Get(settings.Language, "settings.imported"), LocalizationManager.Get(settings.Language, "settings.saved.title"));
+                Close();
+            }
+            catch (Exception ex)
+            {
+                await RayMessageBox.ShowAsync(this, ex.Message, LocalizationManager.Get(settings.Language, "launch.message.error_title"));
+            }
+        }
+
+        private async void ResetSettings_Click(object? sender, RoutedEventArgs e)
+        {
+            string lang = settings.Language;
+            bool? confirm = await RayMessageBox.ShowConfirmAsync(
+                this,
+                LocalizationManager.Get(lang, "settings.reset_confirm"),
+                LocalizationManager.Get(lang, "settings.title"));
+
+            if (confirm != true) return;
+
+            var defaults = new LauncherSettings();
+            settings.SelectedRam = defaults.SelectedRam;
+            settings.CustomBackgroundPath = defaults.CustomBackgroundPath;
+            settings.JvmArgs = defaults.JvmArgs;
+            settings.JavaPath = defaults.JavaPath;
+            settings.WindowWidth = defaults.WindowWidth;
+            settings.WindowHeight = defaults.WindowHeight;
+            settings.IsFullScreen = defaults.IsFullScreen;
+            settings.HideLauncherOnPlay = defaults.HideLauncherOnPlay;
+            settings.ShowAccountAvatar = defaults.ShowAccountAvatar;
+            settings.OpenLogWindowOnLaunch = defaults.OpenLogWindowOnLaunch;
+            settings.ShowDiscordStatus = defaults.ShowDiscordStatus;
+            settings.EnableElyBySkins = defaults.EnableElyBySkins;
+            settings.ShowReleases = defaults.ShowReleases;
+            settings.ShowSnapshots = defaults.ShowSnapshots;
+            settings.ShowModded = defaults.ShowModded;
+            settings.UiScaleIndex = defaults.UiScaleIndex;
+            settings.Save();
+
+            SettingsSaved = true;
+            await RayMessageBox.ShowAsync(this, LocalizationManager.Get(lang, "settings.reset_done"), LocalizationManager.Get(lang, "settings.saved.title"));
+            Close();
         }
 
         private void Header_PointerPressed(object? sender, PointerPressedEventArgs e)

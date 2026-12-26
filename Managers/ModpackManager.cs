@@ -4,13 +4,16 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Net.Http;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia.Media.Imaging;
 using CmlLib.Core;
+using CmlLib.Core.Installer.Forge;
 using CmlLib.Core.ModLoaders.FabricMC;
 
 namespace RaytolfasLauncher
@@ -35,8 +38,32 @@ namespace RaytolfasLauncher
         [JsonPropertyName("created")]
         public DateTime Created { get; set; } = DateTime.UtcNow;
 
+        [JsonPropertyName("iconPath")]
+        public string? IconPath { get; set; }
+
         [JsonIgnore]
         public string RootPath { get; set; } = "";
+
+        [JsonIgnore]
+        public Bitmap? IconBitmap
+        {
+            get
+            {
+                try
+                {
+                    if (!string.IsNullOrWhiteSpace(IconPath) && File.Exists(IconPath))
+                        return new Bitmap(IconPath);
+                    string fallback = Path.Combine(RootPath, "icon.png");
+                    if (!string.IsNullOrWhiteSpace(RootPath) && File.Exists(fallback))
+                        return new Bitmap(fallback);
+                }
+                catch { }
+                return null;
+            }
+        }
+
+        [JsonIgnore]
+        public bool HasCustomIcon => IconBitmap != null;
 
         [JsonIgnore]
         public string VersionPath { get; set; } = "";
@@ -191,7 +218,8 @@ namespace RaytolfasLauncher
             string name,
             string gameVersion,
             string loader,
-            string loaderVersion = "")
+            string loaderVersion = "",
+            MinecraftLauncher? launcher = null)
         {
             string id = SanitizeFolderName(name);
             string modpackDir = Path.Combine(GetModpacksFolder(minecraftPath), id);
@@ -200,6 +228,8 @@ namespace RaytolfasLauncher
             Directory.CreateDirectory(Path.Combine(modpackDir, "resourcepacks"));
             Directory.CreateDirectory(Path.Combine(modpackDir, "shaderpacks"));
             Directory.CreateDirectory(Path.Combine(modpackDir, "config"));
+
+            await CreateVersionJsonAsync(minecraftPath, id, gameVersion, loader, loaderVersion, launcher);
 
             var info = new ModpackInfo
             {
@@ -216,9 +246,60 @@ namespace RaytolfasLauncher
             string metaJson = JsonSerializer.Serialize(info, jsonOptions);
             await File.WriteAllTextAsync(Path.Combine(modpackDir, "modpack.json"), metaJson);
 
-            await CreateVersionJsonAsync(minecraftPath, id, gameVersion, loader, loaderVersion);
-
             return info;
+        }
+
+        private static string ReadMainClassFromVersionJson(string minecraftPath, string versionId, string fallback)
+        {
+            try
+            {
+                string jsonPath = Path.Combine(minecraftPath, "versions", versionId, $"{versionId}.json");
+                if (File.Exists(jsonPath))
+                {
+                    using var doc = JsonDocument.Parse(File.ReadAllText(jsonPath));
+                    if (doc.RootElement.TryGetProperty("mainClass", out var mcProp))
+                    {
+                        string? mc = mcProp.GetString();
+                        if (!string.IsNullOrWhiteSpace(mc))
+                            return mc;
+                    }
+                }
+            }
+            catch { }
+            return fallback;
+        }
+
+        private static async Task<string> InstallQuiltVersionAsync(string minecraftPath, string gameVersion, string loaderVersion)
+        {
+            using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+            client.DefaultRequestHeaders.Add("User-Agent", "RaytolfasLauncher/1.3");
+
+            string chosenLoader = loaderVersion;
+            if (string.IsNullOrWhiteSpace(chosenLoader))
+            {
+                string listJson = await client.GetStringAsync($"https://meta.quiltmc.org/v3/versions/loader/{gameVersion}");
+                using var listDoc = JsonDocument.Parse(listJson);
+                if (listDoc.RootElement.ValueKind == JsonValueKind.Array && listDoc.RootElement.GetArrayLength() > 0)
+                {
+                    var first = listDoc.RootElement[0];
+                    if (first.TryGetProperty("loader", out var lObj) && lObj.TryGetProperty("version", out var vProp))
+                        chosenLoader = vProp.GetString() ?? "";
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(chosenLoader))
+                throw new InvalidOperationException($"Quilt loader for Minecraft {gameVersion} was not found.");
+
+            string profileJson = await client.GetStringAsync($"https://meta.quiltmc.org/v3/versions/loader/{gameVersion}/{chosenLoader}/profile/json");
+            using var profDoc = JsonDocument.Parse(profileJson);
+            string quiltId = profDoc.RootElement.TryGetProperty("id", out var idProp)
+                ? (idProp.GetString() ?? $"quilt-loader-{chosenLoader}-{gameVersion}")
+                : $"quilt-loader-{chosenLoader}-{gameVersion}";
+
+            string dir = Path.Combine(minecraftPath, "versions", quiltId);
+            Directory.CreateDirectory(dir);
+            await File.WriteAllTextAsync(Path.Combine(dir, $"{quiltId}.json"), profileJson);
+            return quiltId;
         }
 
         private static async Task CreateVersionJsonAsync(
@@ -226,7 +307,8 @@ namespace RaytolfasLauncher
             string id,
             string gameVersion,
             string loader,
-            string loaderVersion)
+            string loaderVersion,
+            MinecraftLauncher? launcher = null)
         {
             string versionDir = Path.Combine(minecraftPath, "versions", id);
             Directory.CreateDirectory(versionDir);
@@ -234,10 +316,10 @@ namespace RaytolfasLauncher
 
             string inheritsFrom = gameVersion;
             string mainClass = "net.minecraft.client.main.Main";
+            string versionsRoot = Path.Combine(minecraftPath, "versions");
 
             if (loader.Equals("Fabric", StringComparison.OrdinalIgnoreCase))
             {
-                string versionsRoot = Path.Combine(minecraftPath, "versions");
                 string prefix = "fabric-loader-";
                 string suffix = $"-{gameVersion}";
 
@@ -250,57 +332,71 @@ namespace RaytolfasLauncher
                 if (!string.IsNullOrEmpty(existingFabric))
                 {
                     inheritsFrom = existingFabric;
-                    mainClass = "net.fabricmc.loader.impl.launch.knot.KnotClient";
+                    mainClass = ReadMainClassFromVersionJson(minecraftPath, existingFabric, "net.fabricmc.loader.impl.launch.knot.KnotClient");
                 }
                 else
                 {
-                    try
+                    using var client = new HttpClient();
+                    var fabric = new FabricInstaller(client);
+                    string targetLoader = loaderVersion;
+                    if (string.IsNullOrWhiteSpace(targetLoader))
                     {
-                        using var client = new HttpClient();
-                        var fabric = new FabricInstaller(client);
                         var loaders = await fabric.GetLoaders(gameVersion);
                         var stable = loaders.FirstOrDefault(l => l.Stable) ?? loaders.FirstOrDefault();
-                        if (stable != null && !string.IsNullOrEmpty(stable.Version))
-                        {
-                            inheritsFrom = await fabric.Install(gameVersion, stable.Version, new MinecraftPath(minecraftPath));
-                            mainClass = "net.fabricmc.loader.impl.launch.knot.KnotClient";
-                        }
-                        else
-                        {
-                            inheritsFrom = gameVersion;
-                        }
+                        targetLoader = stable?.Version ?? "";
                     }
-                    catch
-                    {
-                        inheritsFrom = gameVersion;
-                    }
+
+                    if (string.IsNullOrWhiteSpace(targetLoader))
+                        throw new InvalidOperationException($"Fabric loader for Minecraft {gameVersion} was not found.");
+
+                    inheritsFrom = await fabric.Install(gameVersion, targetLoader, new MinecraftPath(minecraftPath));
+                    mainClass = ReadMainClassFromVersionJson(minecraftPath, inheritsFrom, "net.fabricmc.loader.impl.launch.knot.KnotClient");
                 }
             }
             else if (loader.Equals("Forge", StringComparison.OrdinalIgnoreCase))
             {
-                string versionsRoot = Path.Combine(minecraftPath, "versions");
                 string? existingForge = Directory.Exists(versionsRoot)
                     ? Directory.GetDirectories(versionsRoot)
                         .Select(Path.GetFileName)
-                        .FirstOrDefault(d => d != null && d.Contains("forge", StringComparison.OrdinalIgnoreCase) && d.Contains(gameVersion, StringComparison.OrdinalIgnoreCase))
+                        .FirstOrDefault(d => d != null && d.Contains("forge", StringComparison.OrdinalIgnoreCase) && !d.Contains("neoforge", StringComparison.OrdinalIgnoreCase) && d.Contains(gameVersion, StringComparison.OrdinalIgnoreCase))
                     : null;
 
-                inheritsFrom = existingForge ?? gameVersion;
+                if (!string.IsNullOrEmpty(existingForge))
+                {
+                    inheritsFrom = existingForge;
+                }
+                else
+                {
+                    var mcLauncher = launcher ?? new MinecraftLauncher(new MinecraftPath(minecraftPath));
+                    var forgeInstaller = new ForgeInstaller(mcLauncher);
+                    if (!string.IsNullOrWhiteSpace(loaderVersion))
+                    {
+                        inheritsFrom = await forgeInstaller.Install(gameVersion, loaderVersion, new ForgeInstallOptions());
+                    }
+                    else
+                    {
+                        inheritsFrom = await forgeInstaller.Install(gameVersion, new ForgeInstallOptions());
+                    }
+                }
+
+                mainClass = ReadMainClassFromVersionJson(minecraftPath, inheritsFrom, mainClass);
             }
             else if (loader.Equals("NeoForge", StringComparison.OrdinalIgnoreCase))
             {
-                string versionsRoot = Path.Combine(minecraftPath, "versions");
                 string? existingNeo = Directory.Exists(versionsRoot)
                     ? Directory.GetDirectories(versionsRoot)
                         .Select(Path.GetFileName)
                         .FirstOrDefault(d => d != null && d.Contains("neoforge", StringComparison.OrdinalIgnoreCase) && d.Contains(gameVersion, StringComparison.OrdinalIgnoreCase))
                     : null;
 
-                inheritsFrom = existingNeo ?? gameVersion;
+                if (string.IsNullOrEmpty(existingNeo))
+                    throw new InvalidOperationException($"NeoForge for Minecraft {gameVersion} is not installed.");
+
+                inheritsFrom = existingNeo;
+                mainClass = ReadMainClassFromVersionJson(minecraftPath, inheritsFrom, mainClass);
             }
             else if (loader.Equals("Quilt", StringComparison.OrdinalIgnoreCase))
             {
-                string versionsRoot = Path.Combine(minecraftPath, "versions");
                 string? existingQuilt = Directory.Exists(versionsRoot)
                     ? Directory.GetDirectories(versionsRoot)
                         .Select(Path.GetFileName)
@@ -310,12 +406,13 @@ namespace RaytolfasLauncher
                 if (!string.IsNullOrEmpty(existingQuilt))
                 {
                     inheritsFrom = existingQuilt;
-                    mainClass = "org.quiltmc.loader.impl.launch.knot.KnotClient";
                 }
                 else
                 {
-                    inheritsFrom = gameVersion;
+                    inheritsFrom = await InstallQuiltVersionAsync(minecraftPath, gameVersion, loaderVersion);
                 }
+
+                mainClass = ReadMainClassFromVersionJson(minecraftPath, inheritsFrom, "org.quiltmc.loader.impl.launch.knot.KnotClient");
             }
             else
             {
@@ -370,6 +467,120 @@ namespace RaytolfasLauncher
                 string metaJson = JsonSerializer.Serialize(pack, jsonOptions);
                 File.WriteAllText(metaPath, metaJson);
             }
+        }
+
+        public static void SetModpackIcon(ModpackInfo pack, string sourceImagePath)
+        {
+            if (string.IsNullOrWhiteSpace(pack.RootPath) || !Directory.Exists(pack.RootPath))
+                return;
+            if (string.IsNullOrWhiteSpace(sourceImagePath) || !File.Exists(sourceImagePath))
+                return;
+
+            string ext = Path.GetExtension(sourceImagePath).ToLowerInvariant();
+            if (string.IsNullOrWhiteSpace(ext))
+                ext = ".png";
+            string destPath = Path.Combine(pack.RootPath, $"icon{ext}");
+            File.Copy(sourceImagePath, destPath, true);
+            pack.IconPath = destPath;
+
+            string metaPath = Path.Combine(pack.RootPath, "modpack.json");
+            File.WriteAllText(metaPath, JsonSerializer.Serialize(pack, jsonOptions));
+        }
+
+        public static async Task<ModpackInfo> CloneModpackAsync(
+            string minecraftPath,
+            ModpackInfo source,
+            string newName,
+            MinecraftLauncher? launcher = null)
+        {
+            var cloned = await CreateModpackAsync(minecraftPath, newName, source.GameVersion, source.Loader, source.LoaderVersion, launcher);
+
+            void CopyDir(string fromDir, string toDir)
+            {
+                if (!Directory.Exists(fromDir))
+                    return;
+                Directory.CreateDirectory(toDir);
+                foreach (string file in Directory.GetFiles(fromDir))
+                {
+                    string destFile = Path.Combine(toDir, Path.GetFileName(file));
+                    File.Copy(file, destFile, true);
+                }
+                foreach (string subDir in Directory.GetDirectories(fromDir))
+                {
+                    CopyDir(subDir, Path.Combine(toDir, Path.GetFileName(subDir)));
+                }
+            }
+
+            CopyDir(Path.Combine(source.RootPath, "mods"), Path.Combine(cloned.RootPath, "mods"));
+            CopyDir(Path.Combine(source.RootPath, "resourcepacks"), Path.Combine(cloned.RootPath, "resourcepacks"));
+            CopyDir(Path.Combine(source.RootPath, "shaderpacks"), Path.Combine(cloned.RootPath, "shaderpacks"));
+            CopyDir(Path.Combine(source.RootPath, "config"), Path.Combine(cloned.RootPath, "config"));
+
+            if (!string.IsNullOrWhiteSpace(source.IconPath) && File.Exists(source.IconPath))
+            {
+                SetModpackIcon(cloned, source.IconPath);
+            }
+
+            return cloned;
+        }
+
+        public static async Task ExportModpackToMrPackAsync(ModpackInfo pack, string outputPath)
+        {
+            if (File.Exists(outputPath))
+                File.Delete(outputPath);
+
+            using var archive = ZipFile.Open(outputPath, ZipArchiveMode.Create);
+
+            var deps = new Dictionary<string, string>
+            {
+                ["minecraft"] = pack.GameVersion
+            };
+
+            if (!string.IsNullOrWhiteSpace(pack.LoaderVersion))
+            {
+                if (pack.Loader.Equals("Fabric", StringComparison.OrdinalIgnoreCase))
+                    deps["fabric-loader"] = pack.LoaderVersion;
+                else if (pack.Loader.Equals("Forge", StringComparison.OrdinalIgnoreCase))
+                    deps["forge"] = pack.LoaderVersion;
+                else if (pack.Loader.Equals("Quilt", StringComparison.OrdinalIgnoreCase))
+                    deps["quilt-loader"] = pack.LoaderVersion;
+                else if (pack.Loader.Equals("NeoForge", StringComparison.OrdinalIgnoreCase))
+                    deps["neoforge"] = pack.LoaderVersion;
+            }
+
+            var indexObj = new Dictionary<string, object?>
+            {
+                ["formatVersion"] = 1,
+                ["game"] = "minecraft",
+                ["versionId"] = "1.0.0",
+                ["name"] = pack.DisplayName,
+                ["summary"] = $"Exported from Raytolfas Launcher ({pack.Loader} {pack.GameVersion})",
+                ["files"] = new object[] { },
+                ["dependencies"] = deps
+            };
+
+            var indexEntry = archive.CreateEntry("modrinth.index.json");
+            using (var writer = new StreamWriter(indexEntry.Open()))
+            {
+                await writer.WriteAsync(JsonSerializer.Serialize(indexObj, jsonOptions));
+            }
+
+            void AddDirToArchive(string sourceDir, string entryPrefix)
+            {
+                if (!Directory.Exists(sourceDir))
+                    return;
+
+                foreach (string file in Directory.GetFiles(sourceDir, "*", SearchOption.AllDirectories))
+                {
+                    string rel = Path.GetRelativePath(sourceDir, file).Replace('\\', '/');
+                    archive.CreateEntryFromFile(file, $"overrides/{entryPrefix}/{rel}");
+                }
+            }
+
+            AddDirToArchive(Path.Combine(pack.RootPath, "mods"), "mods");
+            AddDirToArchive(Path.Combine(pack.RootPath, "resourcepacks"), "resourcepacks");
+            AddDirToArchive(Path.Combine(pack.RootPath, "shaderpacks"), "shaderpacks");
+            AddDirToArchive(Path.Combine(pack.RootPath, "config"), "config");
         }
 
         public static List<ModpackFileItem> GetInstalledFiles(ModpackInfo pack, string categoryFilter = "all")

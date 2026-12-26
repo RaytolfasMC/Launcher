@@ -13,6 +13,7 @@ namespace RaytolfasLauncher
     {
         private static readonly HttpClient client = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
         private static readonly ConcurrentDictionary<string, Bitmap> memoryCache = new ConcurrentDictionary<string, Bitmap>(StringComparer.OrdinalIgnoreCase);
+        private static readonly ConcurrentDictionary<string, byte[]> fullSkinCache = new ConcurrentDictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
 
         static SkinAvatarHelper()
         {
@@ -249,6 +250,118 @@ namespace RaytolfasLauncher
             {
                 return null;
             }
+        }
+
+        public static async Task<byte[]?> GetFullSkinAsync(
+            string username,
+            string? cacheFolder = null,
+            string? accountType = null,
+            string? uuid = null,
+            bool enableElyBy = false)
+        {
+            if (string.IsNullOrWhiteSpace(username))
+                return null;
+
+            string key = username.Trim();
+            foreach (var p in new[] { "🔑", "🦋", "👤" })
+            {
+                if (key.StartsWith(p))
+                    key = key.Substring(p.Length);
+            }
+            key = key.Trim();
+            if (string.IsNullOrWhiteSpace(key))
+                return null;
+
+            string type = (accountType ?? "offline").Trim().ToLowerInvariant();
+            string cacheKey = $"{key}_{type}";
+
+            if (fullSkinCache.TryGetValue(cacheKey, out var cachedBytes))
+                return cachedBytes;
+
+            string? localFile = null;
+            if (!string.IsNullOrWhiteSpace(cacheFolder))
+            {
+                string skinDir = Path.Combine(cacheFolder, "skins");
+                try { Directory.CreateDirectory(skinDir); } catch { }
+                localFile = Path.Combine(skinDir, $"{key}_{type}.png");
+
+                if (File.Exists(localFile))
+                {
+                    try
+                    {
+                        byte[] diskBytes = await File.ReadAllBytesAsync(localFile);
+                        if (diskBytes.Length > 200)
+                        {
+                            fullSkinCache[cacheKey] = diskBytes;
+                            return diskBytes;
+                        }
+                    }
+                    catch { }
+                }
+            }
+
+            bool shouldTryElyByFirst = type == "elyby" || (enableElyBy && type != "microsoft");
+            if (shouldTryElyByFirst)
+            {
+                var elyBytes = await TryFetchRawSkinAsync($"http://skinsystem.ely.by/skins/{Uri.EscapeDataString(key)}.png");
+                if (elyBytes != null)
+                    return CacheFullSkin(elyBytes, cacheKey, localFile);
+            }
+
+            var urls = new List<string>
+            {
+                $"https://minotar.net/skin/{Uri.EscapeDataString(key)}",
+                $"https://mineskin.eu/skin/{Uri.EscapeDataString(key)}"
+            };
+            if (!string.IsNullOrWhiteSpace(uuid))
+            {
+                string cleanUuid = uuid.Replace("-", "").Trim();
+                urls.Add($"https://crafatar.com/skins/{cleanUuid}");
+                urls.Add($"https://minotar.net/skin/{cleanUuid}");
+            }
+            urls.Add($"https://mc-heads.net/skin/{Uri.EscapeDataString(key)}");
+
+            foreach (var url in urls)
+            {
+                var bytes = await TryFetchRawSkinAsync(url);
+                if (bytes != null)
+                    return CacheFullSkin(bytes, cacheKey, localFile);
+            }
+
+            if (!shouldTryElyByFirst && type != "microsoft")
+            {
+                var elyBytes = await TryFetchRawSkinAsync($"http://skinsystem.ely.by/skins/{Uri.EscapeDataString(key)}.png");
+                if (elyBytes != null)
+                    return CacheFullSkin(elyBytes, cacheKey, localFile);
+            }
+
+            return null;
+        }
+
+        private static async Task<byte[]?> TryFetchRawSkinAsync(string url)
+        {
+            try
+            {
+                byte[] bytes = await client.GetByteArrayAsync(url);
+                if (bytes != null && bytes.Length > 200)
+                {
+                    using var test = SKBitmap.Decode(bytes);
+                    if (test != null && test.Width >= 64 && test.Height >= 32)
+                        return bytes;
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        private static byte[] CacheFullSkin(byte[] bytes, string key, string? localFile)
+        {
+            fullSkinCache[key] = bytes;
+            if (localFile != null)
+            {
+                try { File.WriteAllBytes(localFile, bytes); } catch { }
+            }
+            return bytes;
         }
     }
 }
